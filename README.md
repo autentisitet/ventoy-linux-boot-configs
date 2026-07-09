@@ -1,40 +1,51 @@
-# Ventoy Optimized
-
+# Ventoy Linux Boot Configs
 ![Ventoy Version](https://img.shields.io/badge/Ventoy-1.0.99+-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![Status](https://img.shields.io/badge/Status-Stable-brightgreen)
+![Status](https://img.shields.io/badge/Status-Tested-blue)
 ![Compatibility](https://img.shields.io/badge/OS-Windows%20%7C%20Linux-brightgreen)
 
-The Ventoy boot disk configuration file collection includes:
+This repository provides custom GRUB2 boot configurations for Ventoy Linux ISO booting.
 
-- Custom GRUB boot entries (VMD/NVIDIA/ASPM disabled)
-- BIOS optimization settings logs
-- Multiple boot configurations for Fedora/Ubuntu
+It focuses on solving hardware compatibility issues during Linux live boot,
+including Intel VMD storage controllers, NVIDIA discrete graphics initialization,
+PCIe ASPM power management, and IOMMU conflicts.
 
 ---
 
 ## Table of Contents
 
 - [Supported ISO Versions](#supported-iso-versions)
+- [Available Boot Profiles](#available-boot-profiles)
 - [Installation](#installation)
 - [Important Notices](#important-notices)
-- [`ventoy.json` Example](#ventoy-json)
-- [Reference](#reference)
+- [Kernel Parameter Reference](#kernel-para-reference)
+- [Reference Documents](#reference-documents)
 - [Metadata & License](#metadata-license)
 
 ---
 
 ## Supported ISO Versions <a id="supported-iso-versions"></a>
 
-The current `.cfg` files have been tested and work for the following ISO versions:
+The following ISO versions have been tested:
 
-| Configuration | Fedora | Ubuntu |
+| Distribution | Tested Versions | ISO Filename |
 | :--- | :--- | :--- |
-| `vmd-off.cfg` | 43, 44 | 22.04.5, 24.04.4 |
-| `vmd-nvidia-off.cfg` | 43, 44 | 22.04.5, 24.04.4 |
-| `vmd-nvidia-aspm-off.cfg` | 43, 44 | 22.04.5, 24.04.4 |
+| Fedora Workstation | 43, 44 | `Fedora-Workstation-Live-*.x86_64.iso` |
+| Ubuntu Desktop | 22.04.5, 24.04.4 | `ubuntu-*-desktop-amd64.iso` |
 
-> **Note**: Other versions may require modification of the ISO filename and `CDLABEL` parameters.
+> [!IMPORTANT]
+> ISO filenames are hardcoded in the GRUB entries.
+> Use the filenames specified inside each `.cfg` file, or update the corresponding paths before booting.
+
+---
+
+## Available Boot Profiles <a id="available-boot-profiles"></a>
+
+| Configuration | Purpose |
+| :--- | :--- |
+| `vmd-off.cfg` | Minimal workaround: disable Intel VMD for storage detection issues |
+| `vmd-nvidia-off.cfg` | Disable Intel VMD and NVIDIA dGPU initialization |
+| `vmd-nvidia-aspm-off.cfg` | Maximum compatibility mode: disable VMD, NVIDIA dGPU, and PCIe ASPM |
 
 ---
 
@@ -44,11 +55,32 @@ The current `.cfg` files have been tested and work for the following ISO version
    After installing Ventoy to your USB drive, the first partition (usually labeled `Ventoy`) is where you place ISO files and configuration.
 
 - **Copy configuration files**
-   Copy the `ventoy` folder and all its contents from this repository to the root of the Ventoy partition.
+   Copy the required configuration files from this repository to the root of the Ventoy partition.
+
+Example Ventoy USB drive layout:
+
+```text
+Ventoy/
+├── Fedora-Workstation-Live-44-1.7.x86_64.iso
+├── ubuntu-24.04.4-desktop-amd64.iso
+├── grub/
+|   ├── ventoy_vmd-nvidia-aspm-off.cfg
+|   ├── ventoy_vmd-nvidia-off.cfg
+|   └── ventoy_vmd-off.cfg
+└── ventoy_grub.cfg
+```
 
 ---
 
 ## Important Notices <a id="important-notices"></a>
+
+> [!WARNING]
+> These configurations modify kernel boot parameters.
+> They are intended for troubleshooting Linux boot failures.
+
+> [!WARNING]
+> Disabling VMD may affect existing Windows installations.
+> Backup EFI partition and Windows recovery information before changing BIOS settings.
 
 > [!CAUTION]
 > `ventoy.json` and `ventoy_grub.cfg` must be in **UTF-8** encoding.
@@ -63,38 +95,22 @@ The current `.cfg` files have been tested and work for the following ISO version
 
 ---
 
-## `ventoy.json` Example <a id="ventoy-json"></a>
+## Kernel Parameter Reference <a id="kernel-para-reference"></a>
 
-```json
-{
-    "control": [
-        { "VTOY_DEFAULT_MENU_MODE": "1" },
-        { "VTOY_FILT_DOT_UNDERSCORE_FILE": "1" }
-    ],
-
-    "theme": {
-        "file": "/ventoy/theme/blur/theme.txt",
-        "gfxmode": "1920x1080"
-    },
-
-    "auto_install" : [
-        {
-            "image": "/ISO/cn_windows_server_2012_r2_vl_x64_dvd_2979220.iso",
-            "template": "/ventoy/script/windows_unattended.xml"
-        },
-        {
-            "image": "/000/centos.iso",
-            "template": "/ventoy/script/centos_kickstart.cfg"
-        }
-    ]
-}
-```
-
-To see more details, you can visit [VentoyPlugson](https://www.ventoy.net/en/plugin_entry.html)
+| Parameter | Purpose |
+| - | - |
+| `vmd.disable=1` | Disable Intel VMD driver |
+| `rd.driver.pre=nvme` | Load NVMe driver early |
+| `pcie_aspm=off` | Disable PCIe ASPM power management |
+| `intel_iommu=off` | Disable IOMMU |
+| `pci=noaer` | Disable PCIe Advanced Error Reporting |
+| `pci=nocrs` | Ignore PCI resource constraints |
+| `nvme_core.default_ps_max_latency_us=0` | Disable aggressive NVMe power state latency |
+| `modprobe.blacklist=nvidia,nouveau` | Prevent NVIDIA-related kernel modules loading |
 
 ---
 
-## Reference <a id="reference"></a>
+## Reference Documents <a id="reference-documents"></a>
 
 - [Ventoy Global Control Plugin](https://www.ventoy.net/en/plugin_control.html)
 - [VentoyPlugson](https://www.ventoy.net/en/plugin_plugson.html)
