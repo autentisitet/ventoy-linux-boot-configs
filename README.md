@@ -4,6 +4,8 @@
 ![Status](https://img.shields.io/badge/Status-Hardware--specific-orange)
 ![Compatibility](https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu-brightgreen)
 
+[English](README.md) | [简体中文](README_zh.md)
+
 This repository provides custom GRUB2 boot configurations for Ventoy Linux ISO booting.
 
 It provides hardware-specific workarounds for Linux live boot problems,
