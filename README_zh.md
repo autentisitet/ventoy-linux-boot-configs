@@ -23,6 +23,7 @@
 - [可用启动方案](#available-boot-profiles)
 - [安装方法](#installation)
 - [启动验证](#boot-verification)
+- [已安装 Fedora：升级与回退](#installed-fedora-upgrade-and-recovery)
 - [重要说明](#important-notices)
 - [内核参数参考](#kernel-para-reference)
 - [参考资料](#reference-documents)
@@ -110,6 +111,100 @@ lspci -nnk | grep -A3 -Ei 'VMD|VGA|3D|Non-Volatile'
 
 ---
 
+## 已安装 Fedora：升级与回退 <a id="installed-fedora-upgrade-and-recovery"></a>
+
+Ventoy `.cfg` 只启动 Live ISO；以下系统命令针对**已安装的 Fedora**。
+
+### 检查配置、系统版本与内核
+
+```bash
+# 在仓库根目录检查 Ventoy 菜单与所选方案。
+cat ventoy/ventoy_grub.cfg
+cat ventoy/grub/ventoy_vmd-off.cfg
+
+# 在已安装的 Fedora 中检查：
+cat /etc/os-release
+cat /etc/fedora-release
+uname -r
+rpm -q kernel-core
+cat /proc/cmdline
+grep '^GRUB_CMDLINE_LINUX=' /etc/default/grub
+sudo grubby --default-kernel
+sudo grubby --info=ALL | grep -E '^(kernel|args)='
+```
+
+`/etc/default/grub` 是模板；`grubby --info=ALL` 显示实际启动项，首项未必是默认项。
+
+### 升级已安装的系统
+
+先备份数据并核对[受支持的升级路径](https://docs.fedoraproject.org/en-US/quick-docs/upgrading-fedora-offline/)。
+以下是回忆的 43 到 45 升级顺序，已规范命令拼写和 `sudo`：
+
+```bash
+sudo dnf upgrade --refresh
+sudo reboot
+# 重启后先确认原系统版本，再下载升级包。
+cat /etc/fedora-release
+sudo dnf system-upgrade download --releasever=45
+sudo dnf system-upgrade reboot
+```
+
+只在目标版本受支持时替换 `45`；先审核 DNF 事务。升级后检查
+`cat /etc/fedora-release`、`uname -r`、`sudo grubby --default-kernel` 和 `sudo dnf check`。
+
+### 启动旧内核与恢复旧系统版本
+
+通用参考（本次未执行）：开机从 GRUB 选择旧内核，或确认完整路径后设置默认项：
+
+```bash
+sudo grubby --set-default '/boot/vmlinuz-<retained-kernel-version>'
+sudo grubby --default-kernel
+sudo reboot
+```
+
+替换占位符为本机已有内核版本。**启动旧内核不等于回退系统版本**；恢复系统版本
+需要升级前备份，或重装旧版本后恢复数据。
+
+### 删除旧内核
+
+保留运行中的内核和一套可用的回退内核。删除前检查版本：
+
+```bash
+uname -r
+rpm -q kernel-core
+```
+
+本机删除 `7.2.15-100.fc43` 及对应 NVIDIA 模块的命令：
+
+```bash
+sudo dnf remove 'kernel*7.2.15-100.fc43*' 'kmod-nvidia-7.2.15-100.fc43*'
+```
+
+通用替代命令（本次未执行）：
+
+```bash
+sudo dnf remove --oldinstallonly --limit=2
+```
+
+确认删除清单不含需保留的内核或第三方模块；不要手动删 `/boot` 文件，
+也不要按旧版本后缀全局卸载软件包。
+
+### 检查 TTY 启动警告和报错
+
+```bash
+journalctl --list-boots
+journalctl -b -p warning --no-pager
+journalctl -b -p err --no-pager
+journalctl -b -k -p warning --no-pager
+# 查看上一次启动（如果有日志）：
+journalctl -b -1 -k -p warning --no-pager
+systemctl --failed
+```
+
+日志权限不足时加 `sudo`；部分固件消息不会写入 journal。
+
+---
+
 ## 重要说明 <a id="important-notices"></a>
 
 > [!WARNING]
@@ -149,9 +244,15 @@ lspci -nnk | grep -A3 -Ei 'VMD|VGA|3D|Non-Volatile'
 
 ## 参考资料 <a id="reference-documents"></a>
 
+- [双系统排障（中文）](docs/dual-boot-troubleshooting-CN.md)
+- [双系统排障（英文）](docs/dual-boot-troubleshooting-EN.md)
 - [Ventoy Global Control Plugin](https://www.ventoy.net/en/plugin_control.html)
 - [VentoyPlugson](https://www.ventoy.net/en/plugin_plugson.html)
-- [Fedora Linux](https://fedoraproject.org/)
+- [Fedora：离线系统升级](https://docs.fedoraproject.org/en-US/quick-docs/upgrading-fedora-offline/)
+- [Fedora：GRUB2 启动配置](https://docs.fedoraproject.org/en-US/quick-docs/grub2-bootloader/)
+- [DNF5：系统升级](https://dnf5.readthedocs.io/en/latest/commands/system-upgrade.8.html)
+- [DNF5：删除软件包及旧 install-only 软件包](https://dnf5.readthedocs.io/en/latest/commands/remove.8.html)
+- [systemd：journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html)
 - [Ubuntu](https://ubuntu.com/download)
 
 ---

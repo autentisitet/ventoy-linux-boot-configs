@@ -23,6 +23,7 @@ These profiles are troubleshooting templates, not universal boot configurations.
 - [Available Boot Profiles](#available-boot-profiles)
 - [Installation](#installation)
 - [Boot Verification](#boot-verification)
+- [Installed Fedora: Upgrade and Recovery](#installed-fedora-upgrade-and-recovery)
 - [Important Notices](#important-notices)
 - [Kernel Parameter Reference](#kernel-para-reference)
 - [Reference Documents](#reference-documents)
@@ -113,6 +114,105 @@ lspci -nnk | grep -A3 -Ei 'VMD|VGA|3D|Non-Volatile'
 
 ---
 
+## Installed Fedora: Upgrade and Recovery <a id="installed-fedora-upgrade-and-recovery"></a>
+
+The Ventoy `.cfg` files boot Live ISOs; the following commands apply to an
+**installed Fedora system**, not those profiles.
+
+### Check configurations, release, and kernels
+
+```bash
+# In the repository: inspect the Ventoy menu and selected profile.
+cat ventoy/ventoy_grub.cfg
+cat ventoy/grub/ventoy_vmd-off.cfg
+
+# On the installed Fedora system:
+cat /etc/os-release
+cat /etc/fedora-release
+uname -r
+rpm -q kernel-core
+cat /proc/cmdline
+grep '^GRUB_CMDLINE_LINUX=' /etc/default/grub
+sudo grubby --default-kernel
+sudo grubby --info=ALL | grep -E '^(kernel|args)='
+```
+
+`/etc/default/grub` is a template; `grubby --info=ALL` shows actual entries.
+The first entry listed need not be the default.
+
+### Upgrade the installed system
+
+Back up data and check the [supported upgrade path](https://docs.fedoraproject.org/en-US/quick-docs/upgrading-fedora-offline/).
+Reported 43-to-45 sequence (spelling and `sudo` normalized):
+
+```bash
+sudo dnf upgrade --refresh
+sudo reboot
+# After reboot, verify the source release before downloading the upgrade.
+cat /etc/fedora-release
+sudo dnf system-upgrade download --releasever=45
+sudo dnf system-upgrade reboot
+```
+
+Replace `45` only with a supported target release; review the DNF transaction.
+After upgrading, check `cat /etc/fedora-release`, `uname -r`,
+`sudo grubby --default-kernel`, and `sudo dnf check`.
+
+### Boot an older kernel or restore the release
+
+General reference (not performed during this upgrade): select a retained kernel
+in GRUB, or set it as default after checking its exact path:
+
+```bash
+sudo grubby --set-default '/boot/vmlinuz-<retained-kernel-version>'
+sudo grubby --default-kernel
+sudo reboot
+```
+
+Replace the placeholder with an installed kernel version. **An older kernel
+does not roll back the release**; restoring the release requires a pre-upgrade
+backup or reinstalling the old release and restoring data.
+
+### Remove old kernels
+
+Keep the running kernel and a working fallback. Inspect versions first:
+
+```bash
+uname -r
+rpm -q kernel-core
+```
+
+Command used for this machine's `7.2.15-100.fc43` cleanup:
+
+```bash
+sudo dnf remove 'kernel*7.2.15-100.fc43*' 'kmod-nvidia-7.2.15-100.fc43*'
+```
+
+General alternative (not performed here):
+
+```bash
+sudo dnf remove --oldinstallonly --limit=2
+```
+
+Review the removal list for third-party modules before confirming. Do not
+manually delete `/boot` files or remove all packages with an old release suffix.
+
+### Inspect boot-time TTY warnings and errors
+
+```bash
+journalctl --list-boots
+journalctl -b -p warning --no-pager
+journalctl -b -p err --no-pager
+journalctl -b -k -p warning --no-pager
+# Previous boot (if available):
+journalctl -b -1 -k -p warning --no-pager
+systemctl --failed
+```
+
+Use `sudo` if journal access is restricted; not all firmware messages are logged.
+
+---
+
 ## Important Notices <a id="important-notices"></a>
 
 > [!WARNING]
@@ -153,9 +253,15 @@ lspci -nnk | grep -A3 -Ei 'VMD|VGA|3D|Non-Volatile'
 
 ## Reference Documents <a id="reference-documents"></a>
 
+- [Dual-boot troubleshooting (English)](docs/dual-boot-troubleshooting-EN.md)
+- [Dual-boot troubleshooting (Chinese)](docs/dual-boot-troubleshooting-CN.md)
 - [Ventoy Global Control Plugin](https://www.ventoy.net/en/plugin_control.html)
 - [VentoyPlugson](https://www.ventoy.net/en/plugin_plugson.html)
-- [Fedora Linux](https://fedoraproject.org/)
+- [Fedora: Offline system upgrade](https://docs.fedoraproject.org/en-US/quick-docs/upgrading-fedora-offline/)
+- [Fedora: GRUB2 bootloader](https://docs.fedoraproject.org/en-US/quick-docs/grub2-bootloader/)
+- [DNF5: System Upgrade](https://dnf5.readthedocs.io/en/latest/commands/system-upgrade.8.html)
+- [DNF5: Remove, including old install-only packages](https://dnf5.readthedocs.io/en/latest/commands/remove.8.html)
+- [systemd: journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html)
 - [Ubuntu](https://ubuntu.com/download)
 
 ---
