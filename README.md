@@ -1,5 +1,6 @@
 # Ventoy Linux Boot Configs
 ![Ventoy Version](https://img.shields.io/badge/Ventoy-1.0.99+-blue)
+[![Validate configurations](https://github.com/autentisitet/ventoy-linux-boot-configs/actions/workflows/validate.yml/badge.svg)](https://github.com/autentisitet/ventoy-linux-boot-configs/actions/workflows/validate.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![Status](https://img.shields.io/badge/Status-Hardware--specific-orange)
 ![Compatibility](https://img.shields.io/badge/Linux-Fedora%20%7C%20Ubuntu-brightgreen)

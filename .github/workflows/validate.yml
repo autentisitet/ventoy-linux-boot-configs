@@ -1,0 +1,126 @@
+name: Validate configurations
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install GRUB validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes grub-common
+
+      - name: Check GRUB syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            echo "Checking ${file}"
+            grub-script-check "${file}"
+          done < <(find ventoy -type f -name '*.cfg' -print0)
+
+      - name: Check encoding and line endings
+        shell: python
+        run: |
+          from pathlib import Path
+
+          errors = []
+          markdown_files = [*Path(".").glob("*.md"), *Path("docs").glob("*.md")]
+          config_files = list(Path("ventoy").rglob("*.cfg"))
+
+          for path in [*markdown_files, *config_files]:
+              data = path.read_bytes()
+              try:
+                  data.decode("utf-8")
+              except UnicodeDecodeError as error:
+                  errors.append(f"{path}: not valid UTF-8: {error}")
+
+          for path in config_files:
+              data = path.read_bytes()
+              if b"\r" in data:
+                  errors.append(f"{path}: must use LF line endings")
+              if data and not data.endswith(b"\n"):
+                  errors.append(f"{path}: missing final newline")
+
+          if errors:
+              raise SystemExit("\n".join(errors))
+
+      - name: Check referenced profiles
+        shell: python
+        run: |
+          import re
+          from pathlib import Path
+
+          menu = Path("ventoy/ventoy_grub.cfg").read_text(encoding="utf-8")
+          references = re.findall(r"^\s*configfile\s+(/ventoy/\S+)", menu, re.MULTILINE)
+
+          if not references:
+              raise SystemExit("ventoy_grub.cfg does not reference any profiles")
+
+          missing = [reference for reference in references if not Path(reference.lstrip("/")).is_file()]
+          if missing:
+              raise SystemExit("Missing referenced profiles:\n" + "\n".join(missing))
+
+      - name: Check kernel parameter formatting
+        shell: python
+        run: |
+          import re
+          from pathlib import Path
+
+          bad_separator_pattern = re.compile(
+              r"(?:rd\.driver\.blacklist|modprobe\.blacklist)="
+              r"\S*(?:,\s|\s,|,$)"
+          )
+
+          def logical_lines(text):
+              current = ""
+              start_line = 0
+
+              for line_number, line in enumerate(text.splitlines(), 1):
+                  stripped = line.strip()
+
+                  if not current and (not stripped or stripped.startswith("#")):
+                      continue
+
+                  if not current:
+                      start_line = line_number
+
+                  trailing_backslashes = len(stripped) - len(stripped.rstrip("\\"))
+                  is_continuation = trailing_backslashes % 2 == 1
+                  if is_continuation:
+                      stripped = stripped[:-1].rstrip()
+
+                  current = f"{current} {stripped}".strip()
+
+                  if is_continuation:
+                      continue
+
+                  yield start_line, current
+                  current = ""
+
+              if current:
+                  yield start_line, current
+
+          errors = []
+          for path in Path("ventoy/grub").glob("*.cfg"):
+              text = path.read_text(encoding="utf-8")
+              for line_number, command in logical_lines(text):
+                  if not command.startswith("linux "):
+                      continue
+                  if bad_separator_pattern.search(command):
+                      errors.append(
+                          f"{path}:{line_number}: whitespace around blacklist separator"
+                      )
+
+          if errors:
+              raise SystemExit("\n".join(errors))
