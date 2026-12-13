@@ -14,15 +14,30 @@
 
 这些启动方案是故障排除模板，并非适用于所有设备的通用启动配置。
 
+## 适用范围与目标读者 <a id="scope-and-audience"></a>
+
+- **适用场景**：通过 Ventoy 启动 Fedora / Ubuntu Live ISO 时，因 Intel VMD、
+  NVIDIA 独显、PCIe ASPM 或 IOMMU 导致无法启动、找不到硬盘或进不了桌面的机器，
+  尤其是 Intel 核显 + NVIDIA 独显的笔记本。
+- **适合谁**：需要在特定硬件上排障 Linux 启动问题的用户；能进入 Ventoy / GRUB
+  菜单选择不同方案，并能在 TTY 中查看日志。
+- **不保证**：这些是排障模板，不是通用配置。它们只修改当次 Live 启动的内核参数，
+  不会写 BIOS、不会修改硬盘或已安装系统；在不适用的机器上可能启动失败，
+  但不会造成永久损坏。
+
 ---
 
 ## 目录
 
+- [适用范围与目标读者](#scope-and-audience)
 - [支持的 ISO 版本](#supported-iso-versions)
+- [扩展到其他 ISO 版本与架构](#extending)
 - [测试状态](#test-status)
 - [可用启动方案](#available-boot-profiles)
+- [NVIDIA 独显适配状态](#nvidia-dgpu-states)
 - [安装方法](#installation)
 - [启动验证](#boot-verification)
+- [启动失败怎么办](#boot-recovery)
 - [已安装 Fedora：升级与回退](#installed-fedora-upgrade-and-recovery)
 - [重要说明](#important-notices)
 - [内核参数参考](#kernel-para-reference)
@@ -52,6 +67,39 @@
 
 ---
 
+## 扩展到其他 ISO 版本与架构 <a id="extending"></a>
+
+当前仓库只维护以下组合：Fedora 43/44 与 Ubuntu 22.04.5/24.04.4 的
+`x86_64` / `amd64` ISO。其他版本思路相同，按下面三处修改即可。
+
+### 适配其他版本或发行版
+
+以把 `vmd-nvidia-off.cfg` 中的 Fedora 44 改成另一个 Fedora 版本为例：
+
+1. 更新 `search --set=root -f` 与 `loopback` 行里的 ISO 文件名。
+2. 更新 `root=live:CDLABEL=...`，使其等于新 ISO 的卷标
+   （`isoinfo -d -i <iso>` 或 DiskGenius 可查看）。
+3. 核对 kernel / initrd 路径。现有配置中 Fedora 使用
+   `/boot/x86_64/loader/linux` 与 `/boot/x86_64/loader/initrd`；
+   Ubuntu 使用 `/casper/vmlinuz` 与 `/casper/initrd`。新版本如改布局，
+   以 ISO 内实际路径为准。
+
+其他发行版：先挂载或用镜像工具查看 ISO 内部结构，找到 kernel、initrd
+路径和该发行版的 Live 启动参数，再套用 `search --set=root -f ...` +
+`loopback ...` 的写法。`vmd.disable=1`、`rd.driver.pre=nvme` 等参数是否
+适用，取决于该发行版是否使用 dracut 以及是否遇到 Intel VMD 问题。
+
+### 架构支持
+
+- 当前配置只针对 `x86_64` / `amd64`，未提供 `arm64`（aarch64）方案。
+- `arm64` 的 kernel / initrd 路径与 x86 不同，且 `vmd.disable=1`、
+  `intel_iommu=off`、`pcie_aspm=off` 等属于 Intel x86 平台概念，
+  不能直接照搬到 ARM。
+- 需要 ARM 时应按目标设备的启动方式（UEFI/ACPI、GRUB arm64 等）单独编写
+  配置并逐项验证参数。
+
+---
+
 ## 测试状态 <a id="test-status"></a>
 
 启动结果取决于具体硬件、固件设置、Ventoy 版本、ISO 构建版本和 Secure Boot 状态。
@@ -68,8 +116,59 @@
 | 配置文件 | 用途 |
 | :--- | :--- |
 | `vmd-off.cfg` | 最小化解决方案：禁用 Intel VMD，以处理存储设备检测问题 |
-| `vmd-nvidia-off.cfg` | 禁用 Intel VMD 和 NVIDIA 独立显卡初始化 |
+| `vmd-nvidia-off.cfg` | 禁用 Intel VMD 和 NVIDIA 独立显卡初始化（独显未适配时） |
 | `vmd-nvidia-aspm-off.cfg` | 最大兼容模式：禁用 VMD、NVIDIA 独立显卡和 PCIe ASPM |
+| `vmd-nvidia-dgpu.cfg` | NVIDIA 独显已适配：禁用 VMD、仅屏蔽 nouveau，允许 NVIDIA 驱动加载 |
+
+---
+
+## NVIDIA 独显适配状态 <a id="nvidia-dgpu-states"></a>
+
+根据 NVIDIA 独立显卡驱动是否已经可用，选择不同的启动方案。
+两套方案的公共前提是 BIOS 中已禁用 Intel VMD。
+
+<details>
+<summary>独显还没适配时（NVIDIA 驱动不可用或未安装）</summary>
+
+**目标**：让系统用 Intel 核显启动，不让 NVIDIA 独立显卡参与初始化。
+
+- 使用方案：`vmd-nvidia-off.cfg`，或最保守的 `vmd-nvidia-aspm-off.cfg`。
+- 关键参数：
+  - `rd.driver.blacklist=nouveau,nova_core,nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm`
+  - `modprobe.blacklist=vmd,nouveau,nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm`
+  - 行尾 `3`：进入多用户目标（TTY），避免 GUI 在显卡未适配时卡死。
+- 进入 TTY 后验证：
+
+```bash
+cat /proc/cmdline
+lspci -nnk | grep -A3 -Ei 'VGA|3D'
+```
+
+</details>
+
+<details>
+<summary>独显适配成功时（NVIDIA 驱动已安装并可用）</summary>
+
+**目标**：只屏蔽 nouveau，让 NVIDIA 驱动加载并驱动独立显卡。
+
+- 已安装 Fedora 的 `GRUB_CMDLINE_LINUX`（NVIDIA dGPU laptop + 620 series 验证）：
+
+```bash
+GRUB_CMDLINE_LINUX="rd.driver.blacklist=nouveau modprobe.blacklist=nouveau pci=noaer nvme_core.default_ps_max_latency_us=0 video=DP-1:d video=eDP-1:e 3"
+```
+
+> [!NOTE]
+> 行尾 `3` 会启动到 TTY；需要直接进入桌面时去掉 `3`。
+> `video=DP-1:d` / `video=eDP-1:e` 是本机显示输出配置，其他机型可按需删除。
+
+- Live ISO 方案：`vmd-nvidia-dgpu.cfg`，仅屏蔽 nouveau，保留 NVIDIA 驱动加载机会。
+- 验证：
+
+```bash
+nvidia-smi
+```
+
+</details>
 
 ---
 
@@ -90,6 +189,7 @@ Ventoy/
 └── ventoy/
     ├── grub/
     │   ├── ventoy_vmd-nvidia-aspm-off.cfg
+    │   ├── ventoy_vmd-nvidia-dgpu.cfg
     │   ├── ventoy_vmd-nvidia-off.cfg
     │   └── ventoy_vmd-off.cfg
     └── ventoy_grub.cfg
@@ -108,6 +208,32 @@ cat /proc/cmdline
 lsblk
 lspci -nnk | grep -A3 -Ei 'VMD|VGA|3D|Non-Volatile'
 ```
+
+---
+
+## 启动失败怎么办 <a id="boot-recovery"></a>
+
+这些方案只影响当次 Live 启动；启动失败时不会损坏 BIOS 或硬盘。
+
+1. 回到菜单重试：重启，回到 Ventoy 主菜单换一个方案，例如从
+   `vmd-nvidia-dgpu.cfg` 换到 `vmd-nvidia-off.cfg`。
+2. 进 TTY 看日志：方案末尾带 `3` 时会直接进入 TTY，可执行：
+
+```bash
+cat /proc/cmdline
+journalctl -b -p warning --no-pager
+journalctl -b -p err --no-pager
+systemctl --failed
+```
+
+3. 按症状对照：
+
+| 症状 | 可能原因 | 建议方案 |
+| :--- | :--- | :--- |
+| 找不到硬盘 / NVMe | VMD 未禁用 | `vmd-off.cfg` |
+| 图形起不来 / 黑屏 | NVIDIA 独显未适配 | `vmd-nvidia-off.cfg` |
+| 仍有 ASPM / PCIe 报错 | 电源管理冲突 | `vmd-nvidia-aspm-off.cfg` |
+| 独显已装驱动但仍黑屏 | nouveau 抢占 | `vmd-nvidia-dgpu.cfg` |
 
 ---
 
@@ -137,24 +263,25 @@ sudo grubby --info=ALL | grep -E '^(kernel|args)='
 
 ### 升级已安装的系统
 
-先备份数据并核对[受支持的升级路径](https://docs.fedoraproject.org/en-US/quick-docs/upgrading-fedora-offline/)。
-以下是回忆的 43 到 45 升级顺序，已规范命令拼写和 `sudo`：
+先备份数据，并核对[受支持的升级路径](https://docs.fedoraproject.org/en-US/quick-docs/upgrading-fedora-offline/)。
+通用离线升级步骤：
 
 ```bash
 sudo dnf upgrade --refresh
 sudo reboot
-# 重启后先确认原系统版本，再下载升级包。
+# 重启后确认当前版本，再下载目标版本升级包。
 cat /etc/fedora-release
-sudo dnf system-upgrade download --releasever=45
+sudo dnf system-upgrade download --releasever=<target>
 sudo dnf system-upgrade reboot
 ```
 
-只在目标版本受支持时替换 `45`；先审核 DNF 事务。升级后检查
-`cat /etc/fedora-release`、`uname -r`、`sudo grubby --default-kernel` 和 `sudo dnf check`。
+把 `<target>` 替换为受支持的版本号（如 `45`）；执行前先审核 DNF 事务。
+升级后检查 `cat /etc/fedora-release`、`uname -r`、
+`sudo grubby --default-kernel` 和 `sudo dnf check`。
 
 ### 启动旧内核与恢复旧系统版本
 
-通用参考（本次未执行）：开机从 GRUB 选择旧内核，或确认完整路径后设置默认项：
+通用参考：开机从 GRUB 选择旧内核，或确认完整路径后设置默认项：
 
 ```bash
 sudo grubby --set-default '/boot/vmlinuz-<retained-kernel-version>'
@@ -174,13 +301,15 @@ uname -r
 rpm -q kernel-core
 ```
 
-本机删除 `7.2.15-100.fc43` 及对应 NVIDIA 模块的命令：
+删除指定旧版本（把 `<version>` 换成实际版本号，例如 `7.2.15-100.fc43`）：
 
 ```bash
-sudo dnf remove 'kernel*7.2.15-100.fc43*' 'kmod-nvidia-7.2.15-100.fc43*'
+sudo dnf remove 'kernel*<version>*'
+# 如安装了第三方内核模块（如 kmod-nvidia），一并删除对应版本：
+sudo dnf remove 'kmod-nvidia-<version>*'
 ```
 
-通用替代命令（本次未执行）：
+或者让 DNF 只保留最近的 install-only 内核：
 
 ```bash
 sudo dnf remove --oldinstallonly --limit=2
@@ -239,6 +368,20 @@ systemctl --failed
 | `pci=nocrs` | 忽略 PCI 资源限制 |
 | `nvme_core.default_ps_max_latency_us=0` | 禁用激进的 NVMe 电源状态延迟设置 |
 | `modprobe.blacklist=nvidia,nouveau` | 阻止加载 NVIDIA 相关内核模块 |
+| `rd.driver.blacklist=nouveau` | 仅屏蔽 nouveau，允许 NVIDIA 驱动加载 |
+| `modprobe.blacklist=nouveau` | 阻止 nouveau 自动加载（作用于模块加载阶段） |
+| `video=DP-1:d` | 禁用 DP-1 显示输出 |
+| `video=eDP-1:e` | 启用 eDP-1 显示输出 |
+
+### 已弃用或无效的参数
+
+以下参数**不要**写进启动配置。它们是在 TTY 模式启动时，通过
+`journalctl -b -k -p warning` 检查到的：
+
+| 参数 | 状态 |
+| :--- | :--- |
+| `i915.modeset=1` | 自 Linux 6.12（2024-11）起已弃用，会打印 `i915.modeset=1 is deprecated`；更早内核虽不警告，但默认已开启 modesetting，同样不需要 |
+| `xe.modeset=1` | 从来不是 Xe 驱动的有效参数，所有版本都会打印 `xe: unknown parameter 'modeset' ignored` 并忽略 |
 
 ---
 

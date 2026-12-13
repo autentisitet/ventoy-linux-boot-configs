@@ -59,24 +59,38 @@ Use a tested Fedora release or update related tools.
 
 ## 3. NVIDIA dGPU prevents Linux graphical boot
 
-### Symptom
+Handle two cases separately: the dGPU driver is not adapted yet, or the dGPU
+driver is already adapted.
+
+### 3.1 dGPU not adapted yet
+
+#### Symptom
 
 Linux kernel starts, but graphical interface fails to load.
 
-### Root Cause
+#### Root Cause
 
 The NVIDIA discrete GPU initializes early during boot and takes control of the graphics stack.
 
 Linux cannot automatically fallback to Intel integrated graphics.
 
-### Solution
+#### Solution
 
-Disable NVIDIA dGPU during installation.
+Blacklist both NVIDIA and nouveau modules in the boot parameters so the Intel
+iGPU drives the display. Ventoy profiles: `vmd-nvidia-off.cfg`,
+`vmd-nvidia-aspm-off.cfg`.
 
-After installation:
+### 3.2 dGPU already adapted
 
-- Install NVIDIA drivers.
-- Configure hybrid graphics if required.
+#### Prerequisite
+
+The NVIDIA driver is installed and verified with `nvidia-smi`.
+
+#### Solution
+
+Blacklist only nouveau and keep the NVIDIA driver loadable. Ventoy profile:
+`vmd-nvidia-dgpu.cfg`; for the installed Fedora `GRUB_CMDLINE_LINUX`, see the
+"NVIDIA dGPU Adaptation States" section in the README.
 
 ---
 

@@ -14,15 +14,33 @@ PCIe ASPM power management, and IOMMU conflicts.
 
 These profiles are troubleshooting templates, not universal boot configurations.
 
+## Scope & Target Audience <a id="scope-and-audience"></a>
+
+- **When to use**: booting Fedora / Ubuntu Live ISOs through Ventoy on machines
+  that fail to start, cannot detect storage, or cannot reach the desktop because
+  of Intel VMD, an NVIDIA dGPU, PCIe ASPM, or IOMMU conflicts — especially
+  laptops with Intel iGPU + NVIDIA dGPU.
+- **Who it is for**: users troubleshooting Linux boot issues on specific
+  hardware; you should be able to pick a profile from the Ventoy / GRUB menu and
+  read logs from a TTY.
+- **No guarantees**: these are troubleshooting templates, not universal
+  configurations. They only change kernel parameters for that one live boot;
+  they do not write to the BIOS, disks, or any installed system. On unsuitable
+  hardware the boot may fail, but no permanent damage occurs.
+
 ---
 
 ## Table of Contents
 
+- [Scope & Target Audience](#scope-and-audience)
 - [Supported ISO Versions](#supported-iso-versions)
+- [Extending to Other ISO Versions and Architectures](#extending)
 - [Test Status](#test-status)
 - [Available Boot Profiles](#available-boot-profiles)
+- [NVIDIA dGPU Adaptation States](#nvidia-dgpu-states)
 - [Installation](#installation)
 - [Boot Verification](#boot-verification)
+- [When Boot Fails](#boot-recovery)
 - [Installed Fedora: Upgrade and Recovery](#installed-fedora-upgrade-and-recovery)
 - [Important Notices](#important-notices)
 - [Kernel Parameter Reference](#kernel-para-reference)
@@ -53,6 +71,43 @@ The following ISO versions have boot entries in the current configuration:
 
 ---
 
+## Extending to Other ISO Versions and Architectures <a id="extending"></a>
+
+This repository currently maintains only Fedora 43/44 and Ubuntu
+22.04.5/24.04.4 `x86_64` / `amd64` ISOs. Other versions follow the same
+pattern; adjust the three spots below.
+
+### Adapting to other versions or distributions
+
+Example: change the Fedora 44 entry in `vmd-nvidia-off.cfg` to another Fedora
+release.
+
+1. Update the ISO filename in the `search --set=root -f` and `loopback` lines.
+2. Update `root=live:CDLABEL=...` to the new ISO's volume label
+   (`isoinfo -d -i <iso>` or DiskGenius can show it).
+3. Verify the kernel / initrd paths. In the current profiles Fedora uses
+   `/boot/x86_64/loader/linux` and `/boot/x86_64/loader/initrd`; Ubuntu uses
+   `/casper/vmlinuz` and `/casper/initrd`. If a new release changes the layout,
+   follow the actual paths inside the ISO.
+
+For other distributions: mount or inspect the ISO, find its kernel / initrd
+paths and live boot parameters, then reuse the `search --set=root -f ...` +
+`loopback ...` pattern. Whether parameters such as `vmd.disable=1` or
+`rd.driver.pre=nvme` apply depends on whether the distribution uses dracut and
+whether it hits the Intel VMD issue.
+
+### Architecture support
+
+- Current profiles target `x86_64` / `amd64` only; no `arm64` (aarch64)
+  profiles are provided.
+- `arm64` kernel / initrd paths differ from x86, and parameters such as
+  `vmd.disable=1`, `intel_iommu=off`, and `pcie_aspm=off` are Intel x86
+  platform concepts that do not map to ARM.
+- For ARM, write separate configurations for the target device's boot method
+  (UEFI/ACPI, GRUB arm64, etc.) and verify each parameter.
+
+---
+
 ## Test Status <a id="test-status"></a>
 
 Boot success depends on the exact hardware, firmware settings, Ventoy version,
@@ -70,8 +125,63 @@ assuming that one successful boot applies to every machine.
 | Configuration | Purpose |
 | :--- | :--- |
 | `vmd-off.cfg` | Minimal workaround: disable Intel VMD for storage detection issues |
-| `vmd-nvidia-off.cfg` | Disable Intel VMD and NVIDIA dGPU initialization |
+| `vmd-nvidia-off.cfg` | Disable Intel VMD and NVIDIA dGPU initialization (dGPU not adapted) |
 | `vmd-nvidia-aspm-off.cfg` | Maximum compatibility mode: disable VMD, NVIDIA dGPU, and PCIe ASPM |
+| `vmd-nvidia-dgpu.cfg` | NVIDIA dGPU adapted: disable VMD, blacklist only nouveau so the NVIDIA driver can load |
+
+---
+
+## NVIDIA dGPU Adaptation States <a id="nvidia-dgpu-states"></a>
+
+Choose the boot profile based on whether the NVIDIA discrete GPU driver is
+already available. Both paths assume Intel VMD is disabled in BIOS.
+
+<details>
+<summary>dGPU not adapted yet (NVIDIA driver unavailable or not installed)</summary>
+
+**Goal**: boot with the Intel iGPU and keep the NVIDIA dGPU out of the graphics
+stack.
+
+- Profiles: `vmd-nvidia-off.cfg`, or the most conservative `vmd-nvidia-aspm-off.cfg`.
+- Key parameters:
+  - `rd.driver.blacklist=nouveau,nova_core,nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm`
+  - `modprobe.blacklist=vmd,nouveau,nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm`
+  - Trailing `3`: enter the multi-user target (TTY) so the GUI does not hang
+    while the GPU is not adapted.
+- Verify from the TTY:
+
+```bash
+cat /proc/cmdline
+lspci -nnk | grep -A3 -Ei 'VGA|3D'
+```
+
+</details>
+
+<details>
+<summary>dGPU adapted (NVIDIA driver installed and working)</summary>
+
+**Goal**: blacklist only nouveau so the NVIDIA driver loads and drives the dGPU.
+
+- Installed Fedora `GRUB_CMDLINE_LINUX` (verified on NVIDIA dGPU laptop + 620 series):
+
+```bash
+GRUB_CMDLINE_LINUX="rd.driver.blacklist=nouveau modprobe.blacklist=nouveau pci=noaer nvme_core.default_ps_max_latency_us=0 video=DP-1:d video=eDP-1:e 3"
+```
+
+> [!NOTE]
+> The trailing `3` boots to a TTY; remove it to boot directly to the desktop.
+> `video=DP-1:d` / `video=eDP-1:e` are machine-specific display output settings
+> and can be removed on other hardware.
+
+- Live ISO profile: `vmd-nvidia-dgpu.cfg` blacklists only nouveau and keeps the
+  NVIDIA driver loadable.
+- Verify:
+
+```bash
+nvidia-smi
+```
+
+</details>
 
 ---
 
@@ -92,6 +202,7 @@ Ventoy/
 └── ventoy/
     ├── grub/
     │   ├── ventoy_vmd-nvidia-aspm-off.cfg
+    │   ├── ventoy_vmd-nvidia-dgpu.cfg
     │   ├── ventoy_vmd-nvidia-off.cfg
     │   └── ventoy_vmd-off.cfg
     └── ventoy_grub.cfg
@@ -111,6 +222,34 @@ cat /proc/cmdline
 lsblk
 lspci -nnk | grep -A3 -Ei 'VMD|VGA|3D|Non-Volatile'
 ```
+
+---
+
+## When Boot Fails <a id="boot-recovery"></a>
+
+These profiles only affect that one live boot; a failed boot does not damage
+the BIOS or disks.
+
+1. Retry from the menu: reboot and choose another profile in the Ventoy menu,
+   for example switch from `vmd-nvidia-dgpu.cfg` to `vmd-nvidia-off.cfg`.
+2. Read logs from a TTY: profiles ending in `3` drop you into a TTY, where you
+   can run:
+
+```bash
+cat /proc/cmdline
+journalctl -b -p warning --no-pager
+journalctl -b -p err --no-pager
+systemctl --failed
+```
+
+3. Match symptoms to profiles:
+
+| Symptom | Likely cause | Suggested profile |
+| :--- | :--- | :--- |
+| Storage / NVMe not detected | VMD not disabled | `vmd-off.cfg` |
+| GUI hangs / black screen | NVIDIA dGPU not adapted | `vmd-nvidia-off.cfg` |
+| ASPM / PCIe errors remain | Power-management conflict | `vmd-nvidia-aspm-off.cfg` |
+| dGPU driver installed but black screen | nouveau grabs the GPU | `vmd-nvidia-dgpu.cfg` |
 
 ---
 
@@ -143,25 +282,25 @@ The first entry listed need not be the default.
 ### Upgrade the installed system
 
 Back up data and check the [supported upgrade path](https://docs.fedoraproject.org/en-US/quick-docs/upgrading-fedora-offline/).
-Reported 43-to-45 sequence (spelling and `sudo` normalized):
+Generic offline upgrade steps:
 
 ```bash
 sudo dnf upgrade --refresh
 sudo reboot
-# After reboot, verify the source release before downloading the upgrade.
+# After reboot, verify the current release before downloading the upgrade.
 cat /etc/fedora-release
-sudo dnf system-upgrade download --releasever=45
+sudo dnf system-upgrade download --releasever=<target>
 sudo dnf system-upgrade reboot
 ```
 
-Replace `45` only with a supported target release; review the DNF transaction.
-After upgrading, check `cat /etc/fedora-release`, `uname -r`,
+Replace `<target>` with a supported release number (for example `45`); review
+the DNF transaction first. After upgrading, check `cat /etc/fedora-release`, `uname -r`,
 `sudo grubby --default-kernel`, and `sudo dnf check`.
 
 ### Boot an older kernel or restore the release
 
-General reference (not performed during this upgrade): select a retained kernel
-in GRUB, or set it as default after checking its exact path:
+General reference: select a retained kernel in GRUB, or set it as default after
+checking its exact path:
 
 ```bash
 sudo grubby --set-default '/boot/vmlinuz-<retained-kernel-version>'
@@ -182,13 +321,17 @@ uname -r
 rpm -q kernel-core
 ```
 
-Command used for this machine's `7.2.15-100.fc43` cleanup:
+Remove a specific old version (replace `<version>` with the actual version,
+for example `7.2.15-100.fc43`):
 
 ```bash
-sudo dnf remove 'kernel*7.2.15-100.fc43*' 'kmod-nvidia-7.2.15-100.fc43*'
+sudo dnf remove 'kernel*<version>*'
+# If third-party kernel modules are installed (for example kmod-nvidia),
+# remove the matching version too:
+sudo dnf remove 'kmod-nvidia-<version>*'
 ```
 
-General alternative (not performed here):
+Or keep only the most recent install-only kernels:
 
 ```bash
 sudo dnf remove --oldinstallonly --limit=2
@@ -248,6 +391,20 @@ Use `sudo` if journal access is restricted; not all firmware messages are logged
 | `pci=nocrs` | Ignore PCI resource constraints |
 | `nvme_core.default_ps_max_latency_us=0` | Disable aggressive NVMe power state latency |
 | `modprobe.blacklist=nvidia,nouveau` | Prevent NVIDIA-related kernel modules loading |
+| `rd.driver.blacklist=nouveau` | Blacklist only nouveau, allowing the NVIDIA driver to load |
+| `modprobe.blacklist=nouveau` | Prevent nouveau from auto-loading at module load time |
+| `video=DP-1:d` | Disable the DP-1 display output |
+| `video=eDP-1:e` | Enable the eDP-1 display output |
+
+### Deprecated or invalid parameters
+
+Do **not** put these in boot configurations. They were found by inspecting a
+TTY-mode boot with `journalctl -b -k -p warning`:
+
+| Parameter | Status |
+| :--- | :--- |
+| `i915.modeset=1` | Deprecated since Linux 6.12 (2024-11), which prints `i915.modeset=1 is deprecated`; older kernels do not warn, but modesetting is already the default |
+| `xe.modeset=1` | Never a valid Xe driver parameter; every version prints `xe: unknown parameter 'modeset' ignored` and ignores it |
 
 ---
 

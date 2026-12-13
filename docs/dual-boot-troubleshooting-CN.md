@@ -64,25 +64,36 @@ Fedora 安装程序无法正常启动或无法检测到存储设备。
 
 ## 3. NVIDIA 独立显卡阻止 Linux 图形界面启动
 
-### 症状
+分两种情况处理：独显驱动尚未适配，以及独显驱动已适配。
+
+### 3.1 独显尚未适配
+
+#### 症状
 
 Linux 内核启动，但图形界面无法加载。
 
-### 根本原因
+#### 根本原因
 
 NVIDIA 独立显卡在启动过程中过早初始化并接管图形堆栈的控制权。
 
 Linux 无法自动回退到 Intel 集成显卡。
 
-### 解决方案
+#### 解决方案
 
-在安装过程中禁用 NVIDIA 独立显卡。
+在启动参数中同时屏蔽 NVIDIA 与 nouveau 模块，让 Intel 核显驱动显示。
+对应 Ventoy 方案：`vmd-nvidia-off.cfg`、`vmd-nvidia-aspm-off.cfg`。
 
-安装后：
+### 3.2 独显已适配
 
-- 安装 NVIDIA 驱动程序。
+#### 前提
 
-- 如有需要，配置混合显卡。
+已安装 NVIDIA 驱动并通过 `nvidia-smi` 验证。
+
+#### 解决方案
+
+只屏蔽 nouveau，保留 NVIDIA 驱动加载。对应 Ventoy 方案：
+`vmd-nvidia-dgpu.cfg`；已安装 Fedora 的 `GRUB_CMDLINE_LINUX` 参考 README
+「NVIDIA 独显适配状态」一节。
 
 ---
 
