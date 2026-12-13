@@ -35,13 +35,12 @@ These profiles are troubleshooting templates, not universal boot configurations.
 - [Scope & Target Audience](#scope-and-audience)
 - [Supported ISO Versions](#supported-iso-versions)
 - [Extending to Other ISO Versions and Architectures](#extending)
-- [Test Status](#test-status)
 - [Available Boot Profiles](#available-boot-profiles)
 - [NVIDIA dGPU Adaptation States](#nvidia-dgpu-states)
 - [Installation](#installation)
 - [Boot Verification](#boot-verification)
 - [When Boot Fails](#boot-recovery)
-- [Installed Fedora: Upgrade and Recovery](#installed-fedora-upgrade-and-recovery)
+- [Installed System: Upgrade and Recovery](#installed-system-upgrade-and-recovery)
 - [Important Notices](#important-notices)
 - [Kernel Parameter Reference](#kernel-para-reference)
 - [Reference Documents](#reference-documents)
@@ -108,19 +107,12 @@ whether it hits the Intel VMD issue.
 
 ---
 
-## Test Status <a id="test-status"></a>
-
-Boot success depends on the exact hardware, firmware settings, Ventoy version,
-ISO build, and Secure Boot state. Record verified combinations here rather than
-assuming that one successful boot applies to every machine.
-
-| Hardware | Ventoy | ISO | Profile | Secure Boot | Result |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| Add tested model | Add version | Add exact ISO | Add profile | On/Off | Add result |
-
 ---
 
 ## Available Boot Profiles <a id="available-boot-profiles"></a>
+
+Only these four combinations are maintained; other on/off combinations are
+low-probability cases and are intentionally not provided.
 
 | Configuration | Purpose |
 | :--- | :--- |
@@ -253,10 +245,10 @@ systemctl --failed
 
 ---
 
-## Installed Fedora: Upgrade and Recovery <a id="installed-fedora-upgrade-and-recovery"></a>
+## Installed System: Upgrade and Recovery <a id="installed-system-upgrade-and-recovery"></a>
 
 The Ventoy `.cfg` files boot Live ISOs; the following commands apply to an
-**installed Fedora system**, not those profiles.
+**installed Fedora or Ubuntu system**, not those profiles.
 
 ### Check configurations, release, and kernels
 
@@ -265,13 +257,19 @@ The Ventoy `.cfg` files boot Live ISOs; the following commands apply to an
 cat ventoy/ventoy_grub.cfg
 cat ventoy/grub/ventoy_vmd-off.cfg
 
-# On the installed Fedora system:
+# On the installed system:
 cat /etc/os-release
-cat /etc/fedora-release
 uname -r
-rpm -q kernel-core
 cat /proc/cmdline
 grep '^GRUB_CMDLINE_LINUX=' /etc/default/grub
+```
+
+<details>
+<summary>Fedora-specific checks</summary>
+
+```bash
+cat /etc/fedora-release
+rpm -q kernel-core
 sudo grubby --default-kernel
 sudo grubby --info=ALL | grep -E '^(kernel|args)='
 ```
@@ -279,10 +277,29 @@ sudo grubby --info=ALL | grep -E '^(kernel|args)='
 `/etc/default/grub` is a template; `grubby --info=ALL` shows actual entries.
 The first entry listed need not be the default.
 
+</details>
+
+<details>
+<summary>Ubuntu-specific checks</summary>
+
+```bash
+lsb_release -a
+dpkg -l 'linux-image-*' | grep '^ii'
+sudo update-grub
+```
+
+`/etc/default/grub` is read by `update-grub`, which regenerates
+`/boot/grub/grub.cfg`.
+
+</details>
+
 ### Upgrade the installed system
 
-Back up data and check the [supported upgrade path](https://docs.fedoraproject.org/en-US/quick-docs/upgrading-fedora-offline/).
-Generic offline upgrade steps:
+Back up data and review the supported upgrade path for your release before
+starting.
+
+<details>
+<summary>Fedora</summary>
 
 ```bash
 sudo dnf upgrade --refresh
@@ -294,13 +311,32 @@ sudo dnf system-upgrade reboot
 ```
 
 Replace `<target>` with a supported release number (for example `45`); review
-the DNF transaction first. After upgrading, check `cat /etc/fedora-release`, `uname -r`,
-`sudo grubby --default-kernel`, and `sudo dnf check`.
+the DNF transaction first. After upgrading, check `cat /etc/fedora-release`,
+`uname -r`, `sudo grubby --default-kernel`, and `sudo dnf check`.
+
+</details>
+
+<details>
+<summary>Ubuntu</summary>
+
+```bash
+sudo apt update
+sudo apt full-upgrade
+sudo reboot
+# After reboot, verify the current release before upgrading to the next one.
+lsb_release -a
+sudo do-release-upgrade
+```
+
+`do-release-upgrade` upgrades to the next supported release. After upgrading,
+check `lsb_release -a`, `uname -r`, and `sudo apt -f install`.
+
+</details>
 
 ### Boot an older kernel or restore the release
 
-General reference: select a retained kernel in GRUB, or set it as default after
-checking its exact path:
+<details>
+<summary>Fedora</summary>
 
 ```bash
 sudo grubby --set-default '/boot/vmlinuz-<retained-kernel-version>'
@@ -308,9 +344,31 @@ sudo grubby --default-kernel
 sudo reboot
 ```
 
-Replace the placeholder with an installed kernel version. **An older kernel
-does not roll back the release**; restoring the release requires a pre-upgrade
-backup or reinstalling the old release and restoring data.
+Replace the placeholder with an installed kernel version.
+
+</details>
+
+<details>
+<summary>Ubuntu</summary>
+
+Select an older kernel from the GRUB menu, or set `GRUB_DEFAULT` in
+`/etc/default/grub` and run `update-grub`:
+
+```bash
+grep -n '^GRUB_DEFAULT' /etc/default/grub
+sudo nano /etc/default/grub
+sudo update-grub
+sudo reboot
+```
+
+Set `GRUB_DEFAULT` to a full entry such as
+`"Advanced options for Ubuntu>Ubuntu, with Linux <version>-generic"`.
+
+</details>
+
+**An older kernel does not roll back the release**; restoring the release
+requires a pre-upgrade backup or reinstalling the old release and restoring
+data.
 
 ### Remove old kernels
 
@@ -318,6 +376,12 @@ Keep the running kernel and a working fallback. Inspect versions first:
 
 ```bash
 uname -r
+```
+
+<details>
+<summary>Fedora</summary>
+
+```bash
 rpm -q kernel-core
 ```
 
@@ -339,6 +403,28 @@ sudo dnf remove --oldinstallonly --limit=2
 
 Review the removal list for third-party modules before confirming. Do not
 manually delete `/boot` files or remove all packages with an old release suffix.
+
+</details>
+
+<details>
+<summary>Ubuntu</summary>
+
+```bash
+dpkg -l 'linux-image-*' | grep '^ii'
+```
+
+Remove a specific old version (replace `<version>` with the actual version,
+for example `6.8.0-45`):
+
+```bash
+sudo apt remove --purge 'linux-image-<version>-generic'
+sudo apt autoremove --purge
+```
+
+Keep the running kernel and a known-good fallback. Do not manually delete
+`/boot` files.
+
+</details>
 
 ### Inspect boot-time TTY warnings and errors
 
@@ -426,5 +512,5 @@ TTY-mode boot with `journalctl -b -k -p warning`:
 ## Metadata & License <a id="metadata-license"></a>
 
 - **Author**：[@autentisitet](https://github.com/autentisitet)
-- **Version**：v1.0.1
+- **Version**：v1.2.0
 - **License**：[MIT](LICENSE)

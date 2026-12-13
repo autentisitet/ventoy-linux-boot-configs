@@ -32,13 +32,12 @@
 - [适用范围与目标读者](#scope-and-audience)
 - [支持的 ISO 版本](#supported-iso-versions)
 - [扩展到其他 ISO 版本与架构](#extending)
-- [测试状态](#test-status)
 - [可用启动方案](#available-boot-profiles)
 - [NVIDIA 独显适配状态](#nvidia-dgpu-states)
 - [安装方法](#installation)
 - [启动验证](#boot-verification)
 - [启动失败怎么办](#boot-recovery)
-- [已安装 Fedora：升级与回退](#installed-fedora-upgrade-and-recovery)
+- [已安装系统：升级与回退](#installed-system-upgrade-and-recovery)
 - [重要说明](#important-notices)
 - [内核参数参考](#kernel-para-reference)
 - [参考资料](#reference-documents)
@@ -100,18 +99,11 @@
 
 ---
 
-## 测试状态 <a id="test-status"></a>
-
-启动结果取决于具体硬件、固件设置、Ventoy 版本、ISO 构建版本和 Secure Boot 状态。
-应当在下表中记录经过验证的组合，而不应假定某台设备启动成功就代表所有设备均可使用。
-
-| 硬件 | Ventoy | ISO | 启动方案 | Secure Boot | 结果 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| 填写测试机型 | 填写版本 | 填写完整 ISO | 填写方案 | 开启/关闭 | 填写结果 |
-
 ---
 
 ## 可用启动方案 <a id="available-boot-profiles"></a>
+
+仅维护以下四种组合；其他开关组合出现概率过低，有意不提供。
 
 | 配置文件 | 用途 |
 | :--- | :--- |
@@ -237,9 +229,10 @@ systemctl --failed
 
 ---
 
-## 已安装 Fedora：升级与回退 <a id="installed-fedora-upgrade-and-recovery"></a>
+## 已安装系统：升级与回退 <a id="installed-system-upgrade-and-recovery"></a>
 
-Ventoy `.cfg` 只启动 Live ISO；以下系统命令针对**已安装的 Fedora**。
+Ventoy `.cfg` 只启动 Live ISO；以下系统命令针对**已安装的 Fedora 或 Ubuntu**，
+而不是这些 Ventoy 方案。
 
 ### 检查配置、系统版本与内核
 
@@ -248,23 +241,46 @@ Ventoy `.cfg` 只启动 Live ISO；以下系统命令针对**已安装的 Fedora
 cat ventoy/ventoy_grub.cfg
 cat ventoy/grub/ventoy_vmd-off.cfg
 
-# 在已安装的 Fedora 中检查：
+# 在已安装的系统中检查：
 cat /etc/os-release
-cat /etc/fedora-release
 uname -r
-rpm -q kernel-core
 cat /proc/cmdline
 grep '^GRUB_CMDLINE_LINUX=' /etc/default/grub
+```
+
+<details>
+<summary>Fedora 检查项</summary>
+
+```bash
+cat /etc/fedora-release
+rpm -q kernel-core
 sudo grubby --default-kernel
 sudo grubby --info=ALL | grep -E '^(kernel|args)='
 ```
 
 `/etc/default/grub` 是模板；`grubby --info=ALL` 显示实际启动项，首项未必是默认项。
 
+</details>
+
+<details>
+<summary>Ubuntu 检查项</summary>
+
+```bash
+lsb_release -a
+dpkg -l 'linux-image-*' | grep '^ii'
+sudo update-grub
+```
+
+`/etc/default/grub` 由 `update-grub` 读取并重新生成 `/boot/grub/grub.cfg`。
+
+</details>
+
 ### 升级已安装的系统
 
-先备份数据，并核对[受支持的升级路径](https://docs.fedoraproject.org/en-US/quick-docs/upgrading-fedora-offline/)。
-通用离线升级步骤：
+升级前先备份数据，并核对目标版本受支持的升级路径。
+
+<details>
+<summary>Fedora</summary>
 
 ```bash
 sudo dnf upgrade --refresh
@@ -279,9 +295,29 @@ sudo dnf system-upgrade reboot
 升级后检查 `cat /etc/fedora-release`、`uname -r`、
 `sudo grubby --default-kernel` 和 `sudo dnf check`。
 
+</details>
+
+<details>
+<summary>Ubuntu</summary>
+
+```bash
+sudo apt update
+sudo apt full-upgrade
+sudo reboot
+# 重启后确认当前版本，再升级到下一版本。
+lsb_release -a
+sudo do-release-upgrade
+```
+
+`do-release-upgrade` 会升级到下一个受支持的版本。升级后检查
+`lsb_release -a`、`uname -r` 和 `sudo apt -f install`。
+
+</details>
+
 ### 启动旧内核与恢复旧系统版本
 
-通用参考：开机从 GRUB 选择旧内核，或确认完整路径后设置默认项：
+<details>
+<summary>Fedora</summary>
 
 ```bash
 sudo grubby --set-default '/boot/vmlinuz-<retained-kernel-version>'
@@ -289,8 +325,30 @@ sudo grubby --default-kernel
 sudo reboot
 ```
 
-替换占位符为本机已有内核版本。**启动旧内核不等于回退系统版本**；恢复系统版本
-需要升级前备份，或重装旧版本后恢复数据。
+替换占位符为本机已有内核版本。
+
+</details>
+
+<details>
+<summary>Ubuntu</summary>
+
+开机从 GRUB 菜单选择旧内核，或在 `/etc/default/grub` 中设置
+`GRUB_DEFAULT` 后运行 `update-grub`：
+
+```bash
+grep -n '^GRUB_DEFAULT' /etc/default/grub
+sudo nano /etc/default/grub
+sudo update-grub
+sudo reboot
+```
+
+将 `GRUB_DEFAULT` 设为完整启动项，例如
+`"Advanced options for Ubuntu>Ubuntu, with Linux <version>-generic"`。
+
+</details>
+
+**启动旧内核不等于回退系统版本**；恢复系统版本需要升级前备份，
+或重装旧版本后恢复数据。
 
 ### 删除旧内核
 
@@ -298,6 +356,12 @@ sudo reboot
 
 ```bash
 uname -r
+```
+
+<details>
+<summary>Fedora</summary>
+
+```bash
 rpm -q kernel-core
 ```
 
@@ -317,6 +381,26 @@ sudo dnf remove --oldinstallonly --limit=2
 
 确认删除清单不含需保留的内核或第三方模块；不要手动删 `/boot` 文件，
 也不要按旧版本后缀全局卸载软件包。
+
+</details>
+
+<details>
+<summary>Ubuntu</summary>
+
+```bash
+dpkg -l 'linux-image-*' | grep '^ii'
+```
+
+删除指定旧版本（把 `<version>` 换成实际版本号，例如 `6.8.0-45`）：
+
+```bash
+sudo apt remove --purge 'linux-image-<version>-generic'
+sudo apt autoremove --purge
+```
+
+保留运行中的内核和一个确认可用的回退内核；不要手动删 `/boot` 文件。
+
+</details>
 
 ### 检查 TTY 启动警告和报错
 
@@ -403,5 +487,5 @@ systemctl --failed
 ## 项目元数据与许可证 <a id="metadata-license"></a>
 
 - **作者**：[@autentisitet](https://github.com/autentisitet)
-- **版本**：v1.0.1
+- **版本**：v1.2.0
 - **许可证**：[MIT](LICENSE)
